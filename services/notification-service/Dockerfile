@@ -6,9 +6,9 @@ COPY package.json package-lock.json .
 
 RUN npm ci
 
-RUN useradd ahmed
+RUN useradd -m app
 
-USER ahmed
+USER app
 
 COPY . .
 

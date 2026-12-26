@@ -4,11 +4,11 @@ WORKDIR /app
 
 COPY package.json package-lock.json .
 
-RUN useradd -m ahmed
+RUN useradd -m app
 
-RUN chown ahmed:ahmed /app
+RUN chown app:app /app
 
-USER ahmed
+USER app
 
 RUN npm ci
 
