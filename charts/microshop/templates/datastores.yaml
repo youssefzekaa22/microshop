@@ -9,6 +9,11 @@ metadata:
     app: redis
 spec:
   replicas: 1
+  {{- if .Values.redis.persistence.enabled }}
+  # Recreate, not RollingUpdate: a ReadWriteOnce volume cannot attach to two pods at once.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app: redis
@@ -16,16 +21,25 @@ spec:
     metadata:
       labels:
         app: redis
+      annotations:
+        # This one instance carries the cache, the rate-limit counters, the revocation list and
+        # the `events` stream. Only the stream cannot be regenerated, so AOF is on and the data
+        # lives on a PVC: losing the pod must not lose published-but-unacknowledged events.
     spec:
       serviceAccountName: redis
       automountServiceAccountToken: false
       containers:
         - name: redis
           image: {{ .Values.redis.image }}
-          args: ["redis-server", "--save", "", "--appendonly", "no"]
+          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
           ports:
             - name: redis
               containerPort: {{ .Values.redis.port }}
+          {{- if .Values.redis.persistence.enabled }}
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+          {{- end }}
           readinessProbe:
             exec: { command: ["redis-cli", "ping"] }
             initialDelaySeconds: 3
@@ -42,6 +56,28 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+      {{- if .Values.redis.persistence.enabled }}
+      volumes:
+        - name: redis-data
+          persistentVolumeClaim:
+            claimName: redis-data
+      {{- end }}
+{{- if .Values.redis.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "microshop.labels" . | nindent 4 }}
+    app: redis
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.redis.persistence.size }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

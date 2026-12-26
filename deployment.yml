@@ -4,6 +4,12 @@
 # Secrets are injected by the Vault Agent Injector; the prerequisite is in README "Kubernetes".
 
 # ---------- Redis ----------
+# One instance carries the cache, the rate-limit counters, the token revocation list AND the
+# `events` stream that notification-service consumes. The stream is the only thing here that
+# cannot be regenerated, so AOF is on and the data lives on a PersistentVolumeClaim: losing
+# the pod must not lose events that were published but not yet acknowledged.
+# Recreate, not RollingUpdate: a ReadWriteOnce volume cannot be attached to two pods at once,
+# and a rolling update would deadlock waiting for the new pod to become ready.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,6 +18,8 @@ metadata:
   labels: { app: redis }
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: redis }
   template:
@@ -23,9 +31,12 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
-          args: ["redis-server", "--save", "", "--appendonly", "no"]
+          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
           ports:
             - containerPort: 6379
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
           readinessProbe:
             exec: { command: ["redis-cli", "ping"] }
             initialDelaySeconds: 3
@@ -43,6 +54,22 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: redis-data
+          persistentVolumeClaim:
+            claimName: redis-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: micro2
+  labels: { app: redis }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: Service

@@ -109,6 +109,11 @@ redis:
   enabled: true
   image: redis:7-alpine
   port: 6379
+  # One Redis carries the cache, the rate-limit counters, the revocation list and the `events`
+  # stream. The stream cannot be regenerated, so AOF is on and the data is on a PVC.
+  persistence:
+    enabled: true
+    size: 1Gi
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 256Mi }

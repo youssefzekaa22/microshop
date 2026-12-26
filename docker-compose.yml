@@ -31,7 +31,11 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # One instance carries the cache, the rate-limit counters, the revocation list and the
+    # `events` stream. Only the stream cannot be regenerated, so AOF is on and /data is a volume.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -140,3 +144,4 @@ services:
 
 volumes:
   pgdata:
+  redisdata:

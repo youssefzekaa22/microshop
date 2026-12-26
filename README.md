@@ -55,7 +55,9 @@ setting its own, which is why identity cannot be spoofed.
 
 **Events.** Services publish to a Redis Stream rather than pub/sub, because a consumer group
 acknowledges what it has processed: notification-service can be restarted or scaled and will not
-lose events.
+lose events. That stream shares one Redis with the cache, the rate-limit counters and the token
+revocation list - and it is the only one of the four that cannot be regenerated - so Redis runs
+with append-only persistence and its data on a volume in every deployment here.
 
 **Caching.** Cache-aside with explicit invalidation on every write, and a `HIT`/`MISS` path the tests
 check. Redis being down degrades latency, not correctness.
