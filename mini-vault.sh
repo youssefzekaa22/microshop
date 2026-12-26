@@ -19,4 +19,6 @@ sleep 3
 
 VAULT_ADDR=${VAULT_ADDR:-http://127.0.0.1:8200} ./scripts/vault-dev-setup.sh
 
-kubectl rollout restart deployment,statefulset -n micro2
+# Re-run case: make already-running pods re-render their secrets. On a first install
+# there is nothing to restart yet.
+kubectl rollout restart deployment,statefulset -n micro2 2>/dev/null || true
