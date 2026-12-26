@@ -65,6 +65,8 @@ check. Redis being down degrades latency, not correctness.
 ## Run it with Docker
 
 ```bash
+git clone https://github.com/youssefzekaa22/microshop.git
+cd microshop
 cp .env.example .env        # change the secrets for anything that is not your laptop
 docker compose up --build
 ```
