@@ -1,4 +1,7 @@
-# deployments.yaml
+# Microshop application workloads (namespace micro2).
+# Apply order: namespace.yaml -> service-accounts.yaml -> configmap.yml ->
+#   postgres-init-configmap.yaml -> postgres-statefulset.yaml -> deployment.yml -> ingress.yaml
+# Secrets are injected by the Vault Agent Injector; the prerequisite is in README "Kubernetes".
 
 # ---------- Redis ----------
 apiVersion: apps/v1
@@ -6,21 +9,40 @@ kind: Deployment
 metadata:
   name: redis
   namespace: micro2
+  labels: { app: redis }
 spec:
   replicas: 1
   selector:
-    matchLabels:
-      app: redis
+    matchLabels: { app: redis }
   template:
     metadata:
-      labels:
-        app: redis
+      labels: { app: redis }
     spec:
+      serviceAccountName: redis
+      automountServiceAccountToken: false
       containers:
         - name: redis
           image: redis:7-alpine
+          args: ["redis-server", "--save", "", "--appendonly", "no"]
           ports:
             - containerPort: 6379
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service
@@ -28,8 +50,7 @@ metadata:
   name: redis
   namespace: micro2
 spec:
-  selector:
-    app: redis
+  selector: { app: redis }
   ports:
     - port: 6379
       targetPort: 6379
@@ -40,15 +61,14 @@ kind: Deployment
 metadata:
   name: user-service
   namespace: micro2
+  labels: { app: user-service }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: user-service
+    matchLabels: { app: user-service }
   template:
     metadata:
-      labels:
-        app: user-service
+      labels: { app: user-service }
       annotations:
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: "postgres-access"
@@ -94,6 +114,34 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: USERS_DB
+          startupProbe:
+            httpGet: { path: /health, port: 3001 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
@@ -101,8 +149,7 @@ metadata:
   name: user-service
   namespace: micro2
 spec:
-  selector:
-    app: user-service
+  selector: { app: user-service }
   ports:
     - port: 3001
       targetPort: 3001
@@ -113,15 +160,14 @@ kind: Deployment
 metadata:
   name: product-service
   namespace: micro2
+  labels: { app: product-service }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: product-service
+    matchLabels: { app: product-service }
   template:
     metadata:
-      labels:
-        app: product-service
+      labels: { app: product-service }
       annotations:
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: "postgres-access"
@@ -167,6 +213,34 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: PRODUCTS_DB
+          startupProbe:
+            httpGet: { path: /health, port: 3002 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 3002 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 3002 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
@@ -174,8 +248,7 @@ metadata:
   name: product-service
   namespace: micro2
 spec:
-  selector:
-    app: product-service
+  selector: { app: product-service }
   ports:
     - port: 3002
       targetPort: 3002
@@ -186,15 +259,14 @@ kind: Deployment
 metadata:
   name: order-service
   namespace: micro2
+  labels: { app: order-service }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: order-service
+    matchLabels: { app: order-service }
   template:
     metadata:
-      labels:
-        app: order-service
+      labels: { app: order-service }
       annotations:
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: "postgres-access"
@@ -240,6 +312,34 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: ORDERS_DB
+          startupProbe:
+            httpGet: { path: /health, port: 3003 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 3003 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 3003 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
@@ -247,8 +347,7 @@ metadata:
   name: order-service
   namespace: micro2
 spec:
-  selector:
-    app: order-service
+  selector: { app: order-service }
   ports:
     - port: 3003
       targetPort: 3003
@@ -259,15 +358,14 @@ kind: Deployment
 metadata:
   name: notification-service
   namespace: micro2
+  labels: { app: notification-service }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: notification-service
+    matchLabels: { app: notification-service }
   template:
     metadata:
-      labels:
-        app: notification-service
+      labels: { app: notification-service }
       annotations:
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: "postgres-access"
@@ -313,6 +411,34 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: NOTIFICATIONS_DB
+          startupProbe:
+            httpGet: { path: /health, port: 3004 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 3004 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 3004 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
@@ -320,8 +446,7 @@ metadata:
   name: notification-service
   namespace: micro2
 spec:
-  selector:
-    app: notification-service
+  selector: { app: notification-service }
   ports:
     - port: 3004
       targetPort: 3004
@@ -332,15 +457,14 @@ kind: Deployment
 metadata:
   name: gateway
   namespace: micro2
+  labels: { app: gateway }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: gateway
+    matchLabels: { app: gateway }
   template:
     metadata:
-      labels:
-        app: gateway
+      labels: { app: gateway }
       annotations:
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/role: "gateway"
@@ -367,6 +491,34 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: GATEWAY_PORT
+          startupProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
@@ -374,32 +526,50 @@ metadata:
   name: gateway
   namespace: micro2
 spec:
-  selector:
-    app: gateway
+  selector: { app: gateway }
   ports:
     - port: 8080
       targetPort: 8080
-# frontend-deployment.yaml
+---
+# ---------- frontend (nginx: serves the SPA, proxies /api/ to the gateway) ----------
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: frontend
   namespace: micro2
+  labels: { app: frontend }
 spec:
-  replicas: 1
+  replicas: 2
   selector:
-    matchLabels:
-      app: frontend
+    matchLabels: { app: frontend }
   template:
     metadata:
-      labels:
-        app: frontend
+      labels: { app: frontend }
     spec:
+      serviceAccountName: frontend
+      automountServiceAccountToken: false
       containers:
         - name: frontend
           image: youssefzekaa26/microservices-app7-frontend:frontend
           ports:
             - containerPort: 80
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service
@@ -407,8 +577,7 @@ metadata:
   name: frontend
   namespace: micro2
 spec:
-  selector:
-    app: frontend
+  selector: { app: frontend }
   ports:
     - port: 80
       targetPort: 80
