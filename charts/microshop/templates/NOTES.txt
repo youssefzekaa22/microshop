@@ -1,0 +1,23 @@
+Microshop is deployed to namespace {{ .Values.namespace }}.
+
+{{- if .Values.ingress.enabled }}
+
+Point the hostname at the cluster and open the shop:
+
+  echo "$(minikube ip) {{ .Values.ingress.host }}" | sudo tee -a /etc/hosts
+  curl http://{{ .Values.ingress.host }}/api/health
+{{- else }}
+
+Reach the gateway with a port-forward:
+
+  kubectl -n {{ .Values.namespace }} port-forward svc/{{ .Values.gateway.name }} 8080:{{ .Values.gateway.port }}
+{{- end }}
+
+{{- if .Values.vault.enabled }}
+
+Secrets come from Vault. The Kubernetes auth roles this chart expects
+({{ .Values.vault.dbRole }} and {{ .Values.vault.gatewayRole }}) must exist before the pods
+are admitted; run ./scripts/vault-dev-setup.sh once against your Vault.
+{{- end }}
+
+Seed admin account: admin@shop.local / admin123 (created by user-service on first start).

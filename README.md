@@ -166,6 +166,35 @@ that runs non-root with no privilege escalation and all capabilities dropped; tw
 stateless services; and a single Ingress in front of the frontend. Postgres keeps its default
 capabilities on purpose - its entrypoint needs root once, to chown the data directory.
 
+## Helm chart
+
+The same workloads are packaged in `charts/microshop`, which is the cleaner way to deploy them:
+
+```bash
+helm install microshop ./charts/microshop --namespace micro2 --create-namespace
+```
+
+The chart renders the ConfigMap from `.Values.config`; one Deployment and Service per entry in
+`.Values.services`, so adding a service is a values entry rather than a new file; the gateway, the
+frontend, and optionally Redis and Postgres; the ServiceAccounts the Vault roles bind to; the
+Ingress; and the same probes, limits and non-root securityContext as the raw manifests.
+
+Everything that changes per environment lives in `values.yaml`: registry and image tag, replica
+counts, resource sizing, the ingress host, and the Vault role names. `image.tag` is where the
+`:latest` problem gets fixed:
+
+```bash
+helm upgrade --install microshop ./charts/microshop -n micro2 \
+  --set image.tag=sha-6af1228 --set ingress.host=shop.example.com
+```
+
+To run without Vault, set `vault.enabled=false` and point `existingSecret` at a Secret holding
+`JWT_SECRET` and `INTERNAL_TOKEN`.
+
+The chart and the raw manifests describe the same system - use one or the other, not both.
+`helm lint` and `helm template` are clean, and `--set vault.enabled=false` renders a chart with no
+Vault annotations and no command override.
+
 ## What is not here yet
 
 Written down rather than hidden, because it is the honest state of the project:
@@ -213,6 +242,7 @@ postgres-init-configmap.yaml, postgres-statefulset.yaml
 deployment.yml              redis, the five services, the frontend, and their Services
 ingress.yaml                microshop.local -> frontend
 mini-vault.sh               local bootstrap: Vault secrets + roles, then a rollout restart
+charts/microshop/           the same workloads as a Helm chart, with values.yaml for overrides
 ```
 
 Each service ships its own copy of `shared/lib` so it can be built and deployed independently.

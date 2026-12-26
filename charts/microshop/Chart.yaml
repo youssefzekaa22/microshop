@@ -1,0 +1,7 @@
+apiVersion: v2
+name: microshop
+description: The Microshop application workloads - five services, a gateway and the frontend - plus Redis and Postgres for a self-contained install.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [microservices, nodejs, kubernetes, devops]

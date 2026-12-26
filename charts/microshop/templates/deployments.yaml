@@ -1,0 +1,194 @@
+{{- $root := . }}
+{{- range .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  namespace: {{ $root.Values.namespace }}
+  labels:
+    {{- include "microshop.labels" $root | nindent 4 }}
+    app: {{ .name }}
+spec:
+  replicas: {{ .replicas }}
+  selector:
+    matchLabels:
+      app: {{ .name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .name }}
+      {{- if $root.Values.vault.enabled }}
+      annotations:
+        {{- include "microshop.vaultAnnotations" (dict "root" $root "role" $root.Values.vault.dbRole "withDb" true) | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ .name }}
+      containers:
+        - name: {{ .name }}
+          image: {{ include "microshop.image" (dict "root" $root "repo" .image "tag" .imageTag) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          {{- if $root.Values.vault.enabled }}
+          command:
+            - sh
+            - -c
+            - |
+              . /vault/secrets/db && . /vault/secrets/shared
+              U=$(node -p 'encodeURIComponent(process.env.POSTGRES_USER)')
+              P=$(node -p 'encodeURIComponent(process.env.POSTGRES_PASSWORD)')
+              export DATABASE_URL="postgres://$U:$P@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB"
+              exec node src/index.js
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "microshop.configName" $root }}
+            {{- if $root.Values.existingSecret }}
+            - secretRef:
+                name: {{ $root.Values.existingSecret }}
+            {{- end }}
+          env:
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "microshop.configName" $root }}
+                  key: {{ .configPortKey }}
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "microshop.configName" $root }}
+                  key: {{ .configDbKey }}
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          securityContext:
+            {{- include "microshop.containerSecurityContext" $root | nindent 12 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.gateway.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "microshop.labels" . | nindent 4 }}
+    app: {{ .Values.gateway.name }}
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.gateway.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.gateway.name }}
+      {{- if .Values.vault.enabled }}
+      annotations:
+        {{- include "microshop.vaultAnnotations" (dict "root" . "role" .Values.vault.gatewayRole "withDb" false) | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ .Values.gateway.name }}
+      containers:
+        - name: {{ .Values.gateway.name }}
+          image: {{ include "microshop.image" (dict "root" . "repo" .Values.gateway.image "tag" .Values.gateway.imageTag) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.vault.enabled }}
+          command: ["sh", "-c", ". /vault/secrets/shared && exec node /app/src/index.js"]
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.gateway.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "microshop.configName" . }}
+            {{- if .Values.existingSecret }}
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+            {{- end }}
+          env:
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "microshop.configName" . }}
+                  key: {{ .Values.gateway.configPortKey }}
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          securityContext:
+            {{- include "microshop.containerSecurityContext" . | nindent 12 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.frontend.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "microshop.labels" . | nindent 4 }}
+    app: {{ .Values.frontend.name }}
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.frontend.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.frontend.name }}
+    spec:
+      serviceAccountName: {{ .Values.frontend.name }}
+      automountServiceAccountToken: false
+      containers:
+        - name: {{ .Values.frontend.name }}
+          image: {{ include "microshop.image" (dict "root" . "repo" .Values.frontend.image "tag" .Values.frontend.imageTag) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.frontend.port }}
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

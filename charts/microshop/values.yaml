@@ -1,0 +1,141 @@
+# Defaults for the Microshop chart. Override per environment with -f, e.g.
+#   helm upgrade --install microshop ./charts/microshop -n micro2 -f values-prod.yaml
+
+# Namespace is normally supplied by `helm --namespace`, but the resources name it
+# explicitly so `helm template` output can be applied with plain kubectl too.
+namespace: micro2
+
+# Registry and default tag for every image below. Point tag at an immutable tag or a
+# digest per environment; `latest` is what the raw manifests use and it is not a good idea.
+image:
+  registry: youssefzekaa26
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Secrets are injected by the Vault Agent Injector. Set enabled=false to run without Vault
+# (then supply JWT_SECRET and INTERNAL_TOKEN some other way - the pods will not start without them).
+# If Vault is not available, create a Secret yourself and name it here; every application
+# container then gets it through envFrom (JWT_SECRET and INTERNAL_TOKEN are what they need).
+existingSecret: ""
+
+vault:
+  enabled: true
+  dbRole: postgres-access
+  gatewayRole: gateway
+  postgresPath: secret/data/postgres
+  sharedPath: secret/data/shared
+
+# Non-secret configuration, rendered into one ConfigMap the workloads read with envFrom.
+config:
+  REDIS_URL: redis://redis:6379
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  RATE_LIMIT_PER_MINUTE: "300"
+  GATEWAY_PORT: "8080"
+  USER_SERVICE_PORT: "3001"
+  PRODUCT_SERVICE_PORT: "3002"
+  ORDER_SERVICE_PORT: "3003"
+  NOTIFICATION_SERVICE_PORT: "3004"
+  USERS_DB: users_db
+  PRODUCTS_DB: products_db
+  ORDERS_DB: orders_db
+  NOTIFICATIONS_DB: notifications_db
+  USER_SERVICE_URL: http://user-service:3001
+  PRODUCT_SERVICE_URL: http://product-service:3002
+  ORDER_SERVICE_URL: http://order-service:3003
+  NOTIFICATION_SERVICE_URL: http://notification-service:3004
+
+# The five database-backed services. Adding an entry here is all it takes to add a service.
+services:
+  - name: user-service
+    image: microservices-app7-user-service
+    port: 3001
+    configPortKey: USER_SERVICE_PORT
+    configDbKey: USERS_DB
+    replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  - name: product-service
+    image: microservices-app7-product-service
+    port: 3002
+    configPortKey: PRODUCT_SERVICE_PORT
+    configDbKey: PRODUCTS_DB
+    replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  - name: order-service
+    image: microservices-app7-order-service
+    port: 3003
+    configPortKey: ORDER_SERVICE_PORT
+    configDbKey: ORDERS_DB
+    replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  - name: notification-service
+    image: microservices-app7-noti-service
+    imageTag: notification
+    port: 3004
+    configPortKey: NOTIFICATION_SERVICE_PORT
+    configDbKey: NOTIFICATIONS_DB
+    replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+
+gateway:
+  name: gateway
+  image: microservices-app7-gw-service
+  port: 8080
+  configPortKey: GATEWAY_PORT
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+frontend:
+  name: frontend
+  image: microservices-app7-frontend
+  imageTag: frontend
+  port: 80
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+  port: 6379
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+
+# In-cluster Postgres for a self-contained install. Set enabled=false to point at a managed
+# database instead and change config.POSTGRES_HOST.
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  port: 5432
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  # One database per service, created on first start.
+  initSQL: |
+    CREATE DATABASE users_db;
+    CREATE DATABASE products_db;
+    CREATE DATABASE orders_db;
+    CREATE DATABASE notifications_db;
+
+ingress:
+  enabled: true
+  className: nginx
+  host: microshop.local
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+
+serviceAccount:
+  create: true
