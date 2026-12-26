@@ -113,7 +113,9 @@ Nothing secret is in this repository.
 **Prerequisites** (once per cluster):
 
 1. A cluster with a default StorageClass - `minikube start` is enough.
-2. An ingress controller: `minikube addons enable ingress`.
+2. An ingress controller and metrics-server: `minikube addons enable ingress` and
+   `minikube addons enable metrics-server`. The second one is what the HorizontalPodAutoscalers
+   read; without it they report `<unknown>` for current CPU and never scale.
 3. Vault with the Agent Injector, and its Kubernetes auth method configured:
 
    ```bash
@@ -140,6 +142,7 @@ kubectl apply -f configmap.yml
 kubectl apply -f postgres-init-configmap.yaml
 kubectl apply -f postgres-statefulset.yaml
 kubectl apply -f deployment.yml
+kubectl apply -f hpa.yaml                    # needs metrics-server, see above
 kubectl apply -f ingress.yaml
 ```
 
@@ -162,8 +165,10 @@ curl http://microshop.local/api/health
 
 **What the manifests give you:** startup, readiness and liveness probes on every workload against
 the existing `/health` endpoints; CPU and memory requests and limits; a container `securityContext`
-that runs non-root with no privilege escalation and all capabilities dropped; two replicas for the
-stateless services; and a single Ingress in front of the frontend. Postgres keeps its default
+that runs non-root with no privilege escalation and all capabilities dropped; a single Ingress in
+front of the frontend; and HorizontalPodAutoscalers on the six stateless workloads, scaling on CPU
+from 2 to 6 pods at a 70% target. Redis and Postgres are left out of the HPA on purpose - a single
+instance on a PersistentVolumeClaim cannot be scaled horizontally. Postgres keeps its default
 capabilities on purpose - its entrypoint needs root once, to chown the data directory.
 
 ## Helm chart
@@ -191,6 +196,10 @@ helm upgrade --install microshop ./charts/microshop -n micro2 \
 To run without Vault, set `vault.enabled=false` and point `existingSecret` at a Secret holding
 `JWT_SECRET` and `INTERNAL_TOKEN`.
 
+`autoscaling.*` controls the HorizontalPodAutoscalers - min and max replicas and the CPU target.
+With it on (the default) the Deployments do not set a replica count at all, so the HPA is the only
+thing that owns the number; `--set autoscaling.enabled=false` puts fixed replica counts back.
+
 The chart and the raw manifests describe the same system - use one or the other, not both.
 `helm lint` and `helm template` are clean, and `--set vault.enabled=false` renders a chart with no
 Vault annotations and no command override.
@@ -206,6 +215,8 @@ Written down rather than hidden, because it is the honest state of the project:
 - **One Postgres instance.** Database-per-service is a logical boundary, not a physical one here:
   one StatefulSet, one replica, no failover.
 - **No PodDisruptionBudget**, so a node drain can take both replicas of a service at once.
+- **Autoscaling is CPU-only.** The HPAs scale on CPU utilisation; latency, queue depth or request
+  rate would be better signals for the gateway and the event consumer.
 - **No CI.** The tests run by hand; wiring `scripts/test.sh` into a pipeline is the obvious next step.
 - **The Vault policies are demo policies** - read-only paths, one hour TTL, no rotation story.
 - **The tests need a running stack.** They are integration tests by design, not unit tests.
@@ -241,6 +252,7 @@ configmap.yml               non-secret configuration
 postgres-init-configmap.yaml, postgres-statefulset.yaml
 deployment.yml              redis, the five services, the frontend, and their Services
 ingress.yaml                microshop.local -> frontend
+hpa.yaml                    CPU-based autoscaling, 2 -> 6 pods, for the six stateless workloads
 mini-vault.sh               local bootstrap: Vault secrets + roles, then a rollout restart
 charts/microshop/           the same workloads as a Helm chart, with values.yaml for overrides
 ```

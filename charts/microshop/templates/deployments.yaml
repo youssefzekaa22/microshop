@@ -10,7 +10,9 @@ metadata:
     {{- include "microshop.labels" $root | nindent 4 }}
     app: {{ .name }}
 spec:
+  {{- if not $root.Values.autoscaling.enabled }}
   replicas: {{ .replicas }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ .name }}
@@ -91,7 +93,9 @@ metadata:
     {{- include "microshop.labels" . | nindent 4 }}
     app: {{ .Values.gateway.name }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.gateway.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ .Values.gateway.name }}
@@ -158,7 +162,9 @@ metadata:
     {{- include "microshop.labels" . | nindent 4 }}
     app: {{ .Values.frontend.name }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.frontend.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ .Values.frontend.name }}

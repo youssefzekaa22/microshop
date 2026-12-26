@@ -130,6 +130,15 @@ postgres:
     CREATE DATABASE orders_db;
     CREATE DATABASE notifications_db;
 
+# Horizontal pod autoscaling for the stateless workloads (the five services, the gateway and
+# the frontend). Requires metrics-server in the cluster - see the README. When this is enabled
+# the Deployments stop setting a replica count and the HPA owns it.
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
 ingress:
   enabled: true
   className: nginx
